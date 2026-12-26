@@ -26,24 +26,29 @@ MAX_IN_FLIGHT = 3
 EDGE_PROBABILITY = 0.8
 
 NEARNESS = Score(
-    instructions="`word` の意味は、お題 `topic` の意味にどれだけ近いですか？",
+    instructions="お題 `topic` を当てる連想ゲームで、`word` はお題 `topic` にどれだけ近い言葉ですか？",
     criteria=[
-        "`word` は `topic` と関係がない",
-        "`word` は `topic` と大まかな分野や連想でつながるだけ",
-        "`word` は `topic` とはっきり関連する（属するカテゴリ、反対語、主な特徴など）",
-        "`word` は `topic` にとても近いが別のもの（同じ種類の仲間、`topic` の一種など）",
+        "`word` から `topic` を連想することはなく、関係がない",
+        "`word` と `topic` は、同じ場面に出てくる、広い分野が同じなど、ゆるくつながる",
+        "`word` は `topic` とはっきり結びつく（属するカテゴリ、使う場所、関係する行動など）",
+        (
+            "`word` は `topic` の類似品（同じ種類の仲間、見た目や用途が似たもの）、一部や部品、"
+            "色・形などの代表的な特徴、反対語のどれかに当たる"
+        ),
         "`word` は `topic` と同じ意味（同義語、漢字・かな違い、外国語での言い方）",
     ],
 )
-_TOP = len(NEARNESS.criteria) - 1
+# 段階ごとの％。同じ意味でなくても、類似品・一部・特徴を言えたら高く出す
+LEVEL_PERCENTS = (0, 35, 60, 85, 100)
+_TOP = len(LEVEL_PERCENTS) - 1
 
 
-def to_percent(score: float, probabilities: dict[int, float]) -> int:
+def to_percent(probabilities: dict[int, float]) -> int:
     if probabilities[_TOP] >= EDGE_PROBABILITY:
         return 100
     if probabilities[0] >= EDGE_PROBABILITY:
         return 0
-    return min(99, max(1, round(score / _TOP * 100)))
+    return min(99, max(1, round(sum(p * LEVEL_PERCENTS[level] for level, p in probabilities.items()))))
 
 
 class NearJudge:
@@ -60,8 +65,7 @@ class NearJudge:
                 self._client.system_one(state={"topic": topic, "word": word}, questions={"near": NEARNESS}),
                 timeout=self._timeout,
             )
-            answer = result.scores["near"]
-            return to_percent(answer.score, answer.probabilities)
+            return to_percent(result.scores["near"].probabilities)
         except (TypeSafeError, TimeoutError, KeyError) as error:
             raise JudgeError(describe_failure(error, time.monotonic() - started)) from error
 

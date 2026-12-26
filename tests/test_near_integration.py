@@ -13,7 +13,14 @@ pytestmark = [
 
 @pytest.mark.parametrize(
     ("topic", "word", "low", "high"),
-    [("りんご", "林檎", 100, 100), ("りんご", "梨", 60, 90), ("りんご", "果物", 35, 75), ("りんご", "会議", 0, 0)],
+    [
+        ("りんご", "林檎", 100, 100),
+        ("りんご", "みかん", 75, 90),
+        ("車", "タイヤ", 75, 90),
+        ("りんご", "赤", 75, 90),
+        ("りんご", "果物", 50, 75),
+        ("りんご", "会議", 0, 10),
+    ],
 )
 async def test_jev_scores_nearness(topic, word, low, high):
     async with create_jev_client(os.environ["TYPESAFE_API_KEY"], 10) as client:

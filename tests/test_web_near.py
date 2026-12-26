@@ -13,8 +13,8 @@ from insider_bot.web.server import STATIC_DIR
 
 
 class FakeClient:
-    def __init__(self, score=2.0, probabilities=None, error=None, gate=None):
-        self.answer = SimpleNamespace(score=score, probabilities=probabilities or {0: 0, 1: 0, 2: 1, 3: 0, 4: 0})
+    def __init__(self, probabilities=None, error=None, gate=None):
+        self.answer = SimpleNamespace(probabilities=probabilities or {0: 0, 1: 0, 2: 1, 3: 0, 4: 0})
         self.error, self.gate = error, gate
         self.states = []
 
@@ -40,17 +40,18 @@ def ask(client, topic="りんご", word="果物"):
 
 
 @pytest.mark.parametrize(
-    ("score", "probabilities", "want"),
+    ("probabilities", "want"),
     [
-        (3.8, {0: 0, 1: 0, 2: 0, 3: 0.2, 4: 0.8}, 100),
-        (0.2, {0: 0.8, 1: 0.2, 2: 0, 3: 0, 4: 0}, 0),
-        (2.5, {0: 0, 1: 0, 2: 0.5, 3: 0.5, 4: 0}, 62),
-        (3.99, {0: 0, 1: 0, 2: 0, 3: 0.21, 4: 0.79}, 99),
-        (0.01, {0: 0.79, 1: 0.21, 2: 0, 3: 0, 4: 0}, 1),
+        ({0: 0, 1: 0, 2: 0, 3: 0.2, 4: 0.8}, 100),
+        ({0: 0.8, 1: 0.2, 2: 0, 3: 0, 4: 0}, 0),
+        ({0: 0, 1: 0, 2: 0.5, 3: 0.5, 4: 0}, 72),
+        ({0: 0, 1: 1, 2: 0, 3: 0, 4: 0}, 35),
+        ({0: 0, 1: 0, 2: 0, 3: 0.21, 4: 0.79}, 97),
+        ({0: 0.79, 1: 0.21, 2: 0, 3: 0, 4: 0}, 7),
     ],
 )
-def test_to_percent(score, probabilities, want):
-    assert to_percent(score, probabilities) == want
+def test_to_percent(probabilities, want):
+    assert to_percent(probabilities) == want
 
 
 async def test_the_same_word_is_100_without_jev():
@@ -76,7 +77,7 @@ async def test_judge_returns_the_percent():
     jev = FakeClient()
     async with serve(jev) as client:
         response = await ask(client, " りんご ", "果物")
-        assert (response.status, await response.json()) == (200, {"percent": 50})
+        assert (response.status, await response.json()) == (200, {"percent": 60})
     assert jev.states == [{"topic": "りんご", "word": "果物"}]
 
 
