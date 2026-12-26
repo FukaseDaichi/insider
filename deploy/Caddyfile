@@ -16,6 +16,8 @@ insider.example.com {
 	#   room_create: ルームを作る操作を 10 回/分
 	#   room_join:   WebSocket の接続 (/r/<番号>/ws) を 120 回/分。番号 (31 文字の 6 桁) を当てるのに 1 IP で数か月かかる。
 	#                画面は切れると 1〜10 秒の間隔で張り直すので、再起動の直後に同じ Wi-Fi の 20 人が張り直しても通す
+	# 近さ判定のテストページ (docs/near.md) も認証がなく、有料の Jev を呼ぶ:
+	#   near_judge:  /api/near/judge を 30 回/分
 	# /line/callback は LINE の署名検証があるので制限しない。画面と静的ファイルも制限しない
 	rate_limit {
 		zone room_create {
@@ -32,6 +34,14 @@ insider.example.com {
 			}
 			key {http.request.remote.host}
 			events 120
+			window 1m
+		}
+		zone near_judge {
+			match {
+				path /api/near/judge
+			}
+			key {http.request.remote.host}
+			events 30
 			window 1m
 		}
 		zone village_create {

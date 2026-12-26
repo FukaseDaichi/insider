@@ -14,6 +14,7 @@ from typing import Any
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from insider_bot.web.hub import RoomHub
+from insider_bot.web.near import NearJudge, add_near_routes
 from insider_bot.web.rooms import InvalidName, Player, Room, RoomFull, RoomLimitReached, RoomNotFound
 from insider_bot.web.village_api import VillageApp, add_village_routes
 
@@ -250,6 +251,7 @@ def create_app(
     static_dir: Path = STATIC_DIR,
     cleanup_interval: float = CLEANUP_INTERVAL_SECONDS,
     village: VillageApp | None = None,
+    near: NearJudge | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=MAX_REQUEST_BYTES)
     app[HUB] = hub
@@ -265,6 +267,8 @@ def create_app(
     app.router.add_get("/healthz", healthz)
     if village is not None:
         add_village_routes(app, village, static_dir / "village.html")
+    if near is not None:
+        add_near_routes(app, near, static_dir / "near.html")
     app.on_response_prepare.append(_security_headers)
     app.on_response_prepare.append(_cache_headers)
 

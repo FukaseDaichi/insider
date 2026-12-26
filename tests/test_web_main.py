@@ -106,6 +106,14 @@ async def test_the_line_client_is_closed_only_after_the_replies_in_flight_are_se
             gate.set()
 
 
+async def test_the_near_page_is_served_by_the_real_app():
+    async with TestClient(TestServer(await make_app(web_config()))) as client:
+        assert (await client.get("/lab/near")).status == 200
+        # 同じ言葉は Jev を呼ばずに決まる
+        response = await client.post("/api/near/judge", json={"topic": "りんご", "word": "リンゴ"})
+        assert await response.json() == {"percent": 100}
+
+
 def test_main_bounds_the_shutdown_so_systemd_does_not_kill_it(monkeypatch):
     from pathlib import Path
 

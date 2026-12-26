@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import unicodedata
 from dataclasses import dataclass
@@ -103,7 +104,11 @@ def create_jev_client(
 ) -> AsyncTypeSafeClient:
     """Jev 用クライアント。再試行を含めた全体の上限は timeout 秒。"""
     if transport is None:
-        transport = httpx2.AsyncHTTPTransport(limits=httpx2.Limits(keepalive_expiry=KEEPALIVE_EXPIRY_SECONDS))
+        # transport を渡すと httpx は HTTPS_PROXY を見なくなるので、ここで渡す（クラウドの開発環境はプロキシ越しにつなぐ）
+        transport = httpx2.AsyncHTTPTransport(
+            limits=httpx2.Limits(keepalive_expiry=KEEPALIVE_EXPIRY_SECONDS),
+            proxy=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None,
+        )
     return AsyncTypeSafeClient(
         api_key=api_key,
         timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECONDS, read=READ_TIMEOUT_SECONDS),
@@ -112,7 +117,7 @@ def create_jev_client(
     )
 
 
-def _describe_failure(error: Exception, elapsed: float) -> str:
+def describe_failure(error: Exception, elapsed: float) -> str:
     """原因の切り分けに使う情報（経過時間、再試行指示、Cloudflare の識別子）を添える。"""
     details = [f"経過 {elapsed:.1f}秒"]
     if isinstance(error, TypeSafeAPIError):
@@ -143,7 +148,7 @@ class JevJudge:
             yes_prob = result.nouls["is_yes"].noul
             correct_prob = result.nouls["is_correct"].noul
         except (TypeSafeError, TimeoutError, KeyError) as error:
-            raise JudgeError(_describe_failure(error, time.monotonic() - started)) from error
+            raise JudgeError(describe_failure(error, time.monotonic() - started)) from error
         return Verdict(
             yes_prob=yes_prob,
             is_correct=correct_prob >= self._correct_threshold,

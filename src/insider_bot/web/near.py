@@ -1,0 +1,99 @@
+"""近さ判定のテストページ（/lab/near）。お題と言葉の意味の近さを Jev に採点させ、0〜100% で返す。
+
+どこからもリンクしない。お題も結果もサーバーには残さない。仕様は docs/near.md。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+from typesafe_sdk import Score, TypeSafeError
+
+from insider_bot.judge import JudgeError, describe_failure, normalize
+from insider_bot.web.village_api import BadRequest, bad_request, read_body, text_field
+
+log = logging.getLogger(__name__)
+
+MAX_LENGTH = 50
+# 認証なしで有料の Jev を呼べるので、同時に走る判定をサーバー全体で抑える
+MAX_IN_FLIGHT = 3
+# 平均だけでは同じ意味でも 97% などで止まるので、両端の段階がこの確率以上なら 100% / 0% と言い切る
+EDGE_PROBABILITY = 0.8
+
+NEARNESS = Score(
+    instructions="`word` の意味は、お題 `topic` の意味にどれだけ近いですか？",
+    criteria=[
+        "`word` は `topic` と関係がない",
+        "`word` は `topic` と大まかな分野や連想でつながるだけ",
+        "`word` は `topic` とはっきり関連する（属するカテゴリ、反対語、主な特徴など）",
+        "`word` は `topic` にとても近いが別のもの（同じ種類の仲間、`topic` の一種など）",
+        "`word` は `topic` と同じ意味（同義語、漢字・かな違い、外国語での言い方）",
+    ],
+)
+_TOP = len(NEARNESS.criteria) - 1
+
+
+def to_percent(score: float, probabilities: dict[int, float]) -> int:
+    if probabilities[_TOP] >= EDGE_PROBABILITY:
+        return 100
+    if probabilities[0] >= EDGE_PROBABILITY:
+        return 0
+    return min(99, max(1, round(score / _TOP * 100)))
+
+
+class NearJudge:
+    def __init__(self, client: Any, timeout: float) -> None:
+        self._client = client
+        self._timeout = timeout
+
+    async def percent(self, topic: str, word: str) -> int:
+        if normalize(topic) == normalize(word):
+            return 100
+        started = time.monotonic()
+        try:
+            result = await asyncio.wait_for(
+                self._client.system_one(state={"topic": topic, "word": word}, questions={"near": NEARNESS}),
+                timeout=self._timeout,
+            )
+            answer = result.scores["near"]
+            return to_percent(answer.score, answer.probabilities)
+        except (TypeSafeError, TimeoutError, KeyError) as error:
+            raise JudgeError(describe_failure(error, time.monotonic() - started)) from error
+
+
+def add_near_routes(app: web.Application, judge: NearJudge, page: Path) -> None:
+    in_flight = 0
+
+    async def show(_request: web.Request) -> web.FileResponse:
+        return web.FileResponse(page, headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"})
+
+    async def judge_word(request: web.Request) -> web.Response:
+        nonlocal in_flight
+        try:
+            body = await read_body(request)
+            topic = text_field(body, "topic", MAX_LENGTH).strip()
+            word = text_field(body, "word", MAX_LENGTH).strip()
+            if not topic or not word:
+                raise BadRequest
+        except BadRequest:
+            return bad_request()
+        if in_flight >= MAX_IN_FLIGHT:
+            return web.json_response({"error": "混み合っています。少し待ってからどうぞ"}, status=429)
+        in_flight += 1
+        try:
+            percent = await judge.percent(topic, word)
+        except JudgeError as error:
+            log.warning("近さを判定できませんでした: %s", error)
+            return web.json_response({"error": "判定できませんでした。もう一度どうぞ"}, status=502)
+        finally:
+            in_flight -= 1
+        return web.json_response({"percent": percent})
+
+    app.router.add_get("/lab/near", show)
+    app.router.add_get("/lab/near/", show)
+    app.router.add_post("/api/near/judge", judge_word)
