@@ -35,15 +35,17 @@ NEARNESS = Score(
         "`word` は `topic` と同じ意味（同義語、漢字・かな違い、外国語での言い方）",
     ],
 )
-_TOP = len(NEARNESS.criteria) - 1
+# 段階ごとの％。等間隔（25・50・75）だと、部品や特徴のようにはっきり関連する言葉でも低く感じるので、間の段階を高めにする
+LEVEL_PERCENTS = (0, 40, 65, 85, 100)
+_TOP = len(LEVEL_PERCENTS) - 1
 
 
-def to_percent(score: float, probabilities: dict[int, float]) -> int:
+def to_percent(probabilities: dict[int, float]) -> int:
     if probabilities[_TOP] >= EDGE_PROBABILITY:
         return 100
     if probabilities[0] >= EDGE_PROBABILITY:
         return 0
-    return min(99, max(1, round(score / _TOP * 100)))
+    return min(99, max(1, round(sum(p * LEVEL_PERCENTS[level] for level, p in probabilities.items()))))
 
 
 class NearJudge:
@@ -60,8 +62,7 @@ class NearJudge:
                 self._client.system_one(state={"topic": topic, "word": word}, questions={"near": NEARNESS}),
                 timeout=self._timeout,
             )
-            answer = result.scores["near"]
-            return to_percent(answer.score, answer.probabilities)
+            return to_percent(result.scores["near"].probabilities)
         except (TypeSafeError, TimeoutError, KeyError) as error:
             raise JudgeError(describe_failure(error, time.monotonic() - started)) from error
 
