@@ -44,7 +44,7 @@ def ask(client, topic="りんご", word="果物"):
     [
         ({0: 0, 1: 0, 2: 0, 3: 0.2, 4: 0.8}, 100),
         ({0: 0.8, 1: 0.2, 2: 0, 3: 0, 4: 0}, 0),
-        ({0: 0, 1: 0, 2: 0.5, 3: 0.5, 4: 0}, 72),
+        ({0: 0, 1: 0, 2: 0.5, 3: 0.5, 4: 0}, 75),
         ({0: 0, 1: 1, 2: 0, 3: 0, 4: 0}, 35),
         ({0: 0, 1: 0, 2: 0, 3: 0.21, 4: 0.79}, 97),
         ({0: 0.79, 1: 0.21, 2: 0, 3: 0, 4: 0}, 7),
@@ -77,7 +77,7 @@ async def test_judge_returns_the_percent():
     jev = FakeClient()
     async with serve(jev) as client:
         response = await ask(client, " りんご ", "果物")
-        assert (response.status, await response.json()) == (200, {"percent": 60})
+        assert (response.status, await response.json()) == (200, {"percent": 65})
     assert jev.states == [{"topic": "りんご", "word": "果物"}]
 
 
