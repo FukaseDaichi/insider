@@ -81,7 +81,7 @@ class BadRequest(Exception):
     """本文の形が違う。400 で返す。"""
 
 
-async def _read_body(request: web.Request) -> dict[str, Any]:
+async def read_body(request: web.Request) -> dict[str, Any]:
     # JSON と宣言された本文だけを読む。別のサイトのフォームが送れる text/plain などは通さず、
     # JSON を送るにはプリフライトが要るので、CORS を許していないこのサーバーには別のオリジンから届かない
     if request.content_type != "application/json":
@@ -113,7 +113,7 @@ def _user_of(body: dict[str, Any]) -> str:
     return f"web:{token}"
 
 
-def _text_field(body: dict[str, Any], name: str, max_length: int) -> str:
+def text_field(body: dict[str, Any], name: str, max_length: int) -> str:
     value = body.get(name)
     if not isinstance(value, str) or not value or java_length(value) > max_length:
         raise BadRequest
@@ -141,7 +141,7 @@ def _owned_json(owned: OwnedVillage | None) -> dict[str, Any] | None:
     }
 
 
-def _bad_request() -> web.Response:
+def bad_request() -> web.Response:
     return web.json_response(_BAD_REQUEST, status=400, dumps=_dumps)
 
 
@@ -163,7 +163,7 @@ def _mine(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply
 
 
 def _topic(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply] | None:
-    return village.service.set_topic(user_id, _text_field(body, "topic", MAX_TEXT_LENGTH))
+    return village.service.set_topic(user_id, text_field(body, "topic", MAX_TEXT_LENGTH))
 
 
 def _size(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply] | None:
@@ -195,7 +195,7 @@ def _join(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply
 
 def _text(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply] | None:
     """返事のメッセージのボタン。LINE でその文字列を送ったのと同じ解釈をする。"""
-    return village.commands.handle(user_id, _text_field(body, "text", MAX_TEXT_LENGTH))
+    return village.commands.handle(user_id, text_field(body, "text", MAX_TEXT_LENGTH))
 
 
 def _postback(village: VillageApp, user_id: str, body: dict[str, Any]) -> list[Reply] | None:
@@ -227,11 +227,11 @@ def _api(operation: Operation) -> Callable[[web.Request], Any]:
     async def handler(request: web.Request) -> web.Response:
         village = request.app[VILLAGE]
         try:
-            body = await _read_body(request)
+            body = await read_body(request)
             user_id = _user_of(body)
             result = operation(village, user_id, body)
         except BadRequest:
-            return _bad_request()
+            return bad_request()
         special_number = None
         replies = result
         if isinstance(result, CreatedSpecial):
@@ -265,9 +265,9 @@ async def create_special(request: web.Request) -> web.Response:
     """特殊村を作る。配るメッセージの列だけを受け取り、利用者の識別は要らない。"""
     village = request.app[VILLAGE]
     try:
-        items = _special_messages(await _read_body(request))
+        items = _special_messages(await read_body(request))
     except BadRequest:
-        return _bad_request()
+        return bad_request()
     return web.json_response({"number": village.service.create_special_village(items)}, dumps=_dumps)
 
 

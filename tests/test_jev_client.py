@@ -20,6 +20,13 @@ OK_BODY = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_proxy(monkeypatch):
+    """ローカルの偽 Jev に直接つなぐ。開発環境のプロキシ設定に左右されないようにする。"""
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("https_proxy", raising=False)
+
+
 class FlakyTransport(httpx2.AsyncBaseTransport):
     """最初の fail_times 回は接続タイムアウトを起こし、その後は正常に応答する。"""
 
@@ -164,3 +171,19 @@ async def test_gives_up_within_budget_when_connect_keeps_failing():
             await JevJudge(client, 0.8, 2).judge("りんご", "", "果物ですか？")
     assert time.monotonic() - started < 3
     assert transport.attempts >= 2
+
+
+@pytest.mark.parametrize("proxy", [None, "http://127.0.0.1:3128"])
+async def test_the_proxy_comes_from_the_environment(monkeypatch, proxy):
+    seen = []
+    real = httpx2.AsyncHTTPTransport
+
+    def record(**kwargs):
+        seen.append(kwargs["proxy"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(judge.httpx2, "AsyncHTTPTransport", record)
+    if proxy is not None:
+        monkeypatch.setenv("HTTPS_PROXY", proxy)
+    await create_jev_client("key", 1).aclose()
+    assert seen == [proxy]
