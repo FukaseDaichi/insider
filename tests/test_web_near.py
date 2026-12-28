@@ -24,7 +24,7 @@ class FakeClient:
             await self.gate.wait()
         if self.error:
             raise self.error
-        return SimpleNamespace(scores={"near": self.answer})
+        return SimpleNamespace(scores={aspect: self.answer for aspect in questions})
 
 
 @contextlib.asynccontextmanager
@@ -39,19 +39,27 @@ def ask(client, topic="りんご", word="果物"):
     return client.post("/api/near/judge", json={"topic": topic, "word": word})
 
 
+def levels(**probabilities):
+    """level3=0.2 のように書いた段階だけ確率を持つ。"""
+    return {level: probabilities.get(f"level{level}", 0) for level in range(5)}
+
+
 @pytest.mark.parametrize(
-    ("probabilities", "want"),
+    ("meaning", "cooccurrence", "relation", "want"),
     [
-        ({0: 0, 1: 0, 2: 0, 3: 0.2, 4: 0.8}, 100),
-        ({0: 0.8, 1: 0.2, 2: 0, 3: 0, 4: 0}, 0),
-        ({0: 0, 1: 0, 2: 0.5, 3: 0.5, 4: 0}, 75),
-        ({0: 0, 1: 1, 2: 0, 3: 0, 4: 0}, 35),
-        ({0: 0, 1: 0, 2: 0, 3: 0.21, 4: 0.79}, 97),
-        ({0: 0.79, 1: 0.21, 2: 0, 3: 0, 4: 0}, 7),
+        # 意味が同じなら、ほかの観点によらず 100
+        (levels(level4=0.8, level3=0.2), levels(level0=1), levels(level0=1), 100),
+        # ほかの観点が満点でも、意味が同じでなければ 100 にはしない
+        (levels(level4=0.79, level3=0.21), levels(level4=1), levels(level4=1), 99),
+        (levels(level0=0.7, level1=0.3), levels(level0=0.7, level1=0.3), levels(level0=0.7, level1=0.3), 0),
+        (levels(level0=0.6, level1=0.4), levels(level0=0.6, level1=0.4), levels(level0=0.6, level1=0.4), 16),
+        # 重みは 意味 4：共起 2：関係 4
+        (levels(level2=1), levels(level4=1), levels(level3=1), 80),
+        (levels(level1=1), levels(level4=1), levels(level1=1), 52),
     ],
 )
-def test_to_percent(probabilities, want):
-    assert to_percent(probabilities) == want
+def test_to_percent(meaning, cooccurrence, relation, want):
+    assert to_percent({"meaning": meaning, "cooccurrence": cooccurrence, "relation": relation}) == want
 
 
 async def test_the_same_word_is_100_without_jev():
