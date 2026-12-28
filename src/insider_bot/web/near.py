@@ -22,36 +22,66 @@ log = logging.getLogger(__name__)
 MAX_LENGTH = 50
 # 認証なしで有料の Jev を呼べるので、同時に走る判定をサーバー全体で抑える
 MAX_IN_FLIGHT = 3
-# 平均だけでは同じ意味でも 97% などで止まるので、両端の段階がこの確率以上なら 100% / 0% と言い切る
-EDGE_PROBABILITY = 0.8
-
-NEARNESS = Score(
-    instructions="お題 `topic` を当てる連想ゲームで、`word` はお題 `topic` にどれだけ近い言葉ですか？",
-    criteria=[
-        "`word` から `topic` を連想することはなく、関係がない",
-        "`word` と `topic` は、同じ場面に出てくる、広い分野が同じなど、ゆるくつながる",
-        (
-            "`word` は `topic` とはっきり結びつくが、ほかの多くのものにも当てはまる"
-            "（色・形などのありふれた特徴、属するカテゴリ、使う場所など）"
+# 観点ごとに別々に採点させる。1 つの質問にまとめると、どの観点で近いのかを Jev が選んでしまい、合成の重みを決められない
+ASPECTS = {
+    "meaning": Score(
+        instructions=(
+            "`word` と `topic` の意味的距離を測ります。"
+            "辞書的な定義と概念的な特徴（種類、性質、用途、見た目）は、どれだけ合致しますか？"
         ),
-        (
-            "`word` は `topic` の類似品（同じ種類の仲間、見た目や用途が似たもの）、一部や部品、"
-            "`topic` ならではの特徴、反対語のどれかに当たる"
+        criteria=[
+            "定義も特徴も合致しない",
+            "特徴がわずかに重なるだけ",
+            "特徴のいくつかが共通する",
+            "定義や特徴の多くが共通する（同じ種類の仲間など）",
+            "定義が同じ（同義語、漢字・かな違い、外国語での言い方）",
+        ],
+    ),
+    "cooccurrence": Score(
+        instructions="`word` と `topic` は、一つの文章や似た文脈に、どれくらい頻繁に一緒に登場しますか？",
+        criteria=[
+            "一緒に登場することはほとんどない",
+            "たまに一緒に登場する",
+            "ときどき一緒に登場する",
+            "よく一緒に登場する",
+            "決まり文句や定番の組み合わせのように、とても頻繁に一緒に登場する",
+        ],
+    ),
+    "relation": Score(
+        instructions=(
+            "`word` と `topic` は、どのような関係で結びついていますか？ "
+            "上位・下位、同類、全体と部分、物と性質、道具と用途、原因と結果、反対などの関係の強さを答えてください。"
         ),
-        "`word` は `topic` と同じ意味（同義語、漢字・かな違い、外国語での言い方）",
-    ],
-)
-# 段階ごとの％。同じ意味でなくても、類似品・一部・そのものならではの特徴を言えたら高く出す
-LEVEL_PERCENTS = (0, 35, 65, 85, 100)
-_TOP = len(LEVEL_PERCENTS) - 1
+        criteria=[
+            "結びつける関係がない",
+            "間に別のものを挟んだ、間接的な関係しかない",
+            "関係はあるが、ほかの多くのものとも同じ関係にある",
+            "直接のはっきりした関係がある（同類、全体と部分、反対など）",
+            "切り離せない関係、または同じものを指す",
+        ],
+    ),
+}
+# 共起は、よく一緒に出るだけの言葉（りんごと赤）が仲間（りんごとみかん）を上回らないよう軽くする。合計は 1
+WEIGHTS = {"meaning": 0.4, "cooccurrence": 0.2, "relation": 0.4}
+# 段階ごとの％。等間隔（25・50・75）では全体に低く感じるので、間の段階を高めにする
+LEVEL_PERCENTS = (0, 40, 65, 85, 100)
+# 平均だけでは、同じ意味でも 100% に、無関係でも 0% に届かない。
+# 意味の最上段の確率がこれ以上なら 100%、最下段の確率を重みで平均した値がこれ以上なら 0% と言い切る
+SAME_PROBABILITY = 0.8
+UNRELATED_PROBABILITY = 0.7
 
 
-def to_percent(probabilities: dict[int, float]) -> int:
-    if probabilities[_TOP] >= EDGE_PROBABILITY:
+def to_percent(probabilities: dict[str, dict[int, float]]) -> int:
+    """観点ごとの、段階の確率から％を決める。"""
+    if probabilities["meaning"][len(LEVEL_PERCENTS) - 1] >= SAME_PROBABILITY:
         return 100
-    if probabilities[0] >= EDGE_PROBABILITY:
+    if sum(weight * probabilities[aspect][0] for aspect, weight in WEIGHTS.items()) >= UNRELATED_PROBABILITY:
         return 0
-    return min(99, max(1, round(sum(p * LEVEL_PERCENTS[level] for level, p in probabilities.items()))))
+    percent = sum(
+        weight * sum(p * LEVEL_PERCENTS[level] for level, p in probabilities[aspect].items())
+        for aspect, weight in WEIGHTS.items()
+    )
+    return min(99, max(1, round(percent)))
 
 
 class NearJudge:
@@ -65,10 +95,10 @@ class NearJudge:
         started = time.monotonic()
         try:
             result = await asyncio.wait_for(
-                self._client.system_one(state={"topic": topic, "word": word}, questions={"near": NEARNESS}),
+                self._client.system_one(state={"topic": topic, "word": word}, questions=ASPECTS),
                 timeout=self._timeout,
             )
-            return to_percent(result.scores["near"].probabilities)
+            return to_percent({aspect: result.scores[aspect].probabilities for aspect in ASPECTS})
         except (TypeSafeError, TimeoutError, KeyError) as error:
             raise JudgeError(describe_failure(error, time.monotonic() - started)) from error
 
